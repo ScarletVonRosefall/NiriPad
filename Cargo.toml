@@ -1,0 +1,9 @@
+[package]
+name = "niripad"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+evdev = "0.13.2"
+gtk4 = "0.10"
+libc = "0.2"

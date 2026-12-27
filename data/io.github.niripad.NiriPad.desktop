@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NiriPad
+Comment=Use an Xbox 360 controller as a mouse on Niri
+Exec=niripad --gui
+Icon=input-gaming
+Terminal=false
+Categories=Utility;
+Keywords=controller;gamepad;mouse;niri;

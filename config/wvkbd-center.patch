@@ -1,0 +1,40 @@
+diff --git a/main.c b/main.c
+--- a/main.c
++++ b/main.c
+@@ -74,6 +74,7 @@
+ static int rounding = DEFAULT_ROUNDING;
+ static bool hidden = false;
+ static bool im_auto = false;
++static bool center_keyboard = false;
+ static uint32_t custom_width = 0;
+ static double width_ratio = 1.0;
+ static enum { DOCK_FULL = 0, DOCK_LEFT = 1, DOCK_RIGHT = 2 } dock_mode = DOCK_FULL;
+@@ -720,6 +721,7 @@
+     fprintf(stderr, "  --landscape-layers - Comma separated list of "
+                     "landscape layers\n");
+     fprintf(stderr, "  --dock [left|right|full] - Dock keyboard to left or right edge\n");
++    fprintf(stderr, "  --center              - Center keyboard on screen\n");
+     fprintf(stderr, "  --ratio [0.3-1.0]        - Screen width ratio for docked keyboard\n");
+     fprintf(stderr, "  --width [pixels]         - Custom fixed width in pixels\n");
+     fprintf(stderr, "  --corner-radius [pixels] - Corner radius of keyboard window\n");
+@@ -824,7 +826,10 @@
+ 
+     anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+     uint32_t req_w = 0;
+-    if (dock_mode == DOCK_LEFT) {
++    if (center_keyboard) {
++        anchor = 0;
++        req_w = keyboard.w;
++    } else if (dock_mode == DOCK_LEFT) {
+         anchor |= ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+         req_w = keyboard.w;
+     } else if (dock_mode == DOCK_RIGHT) {
+@@ -1096,6 +1101,8 @@
+         } else if ((!strcmp(argv[i], "-hidden")) ||
+                    (!strcmp(argv[i], "--hidden"))) {
+             hidden = true;
++        } else if (!strcmp(argv[i], "--center")) {
++            center_keyboard = true;
+         } else if ((!strcmp(argv[i], "-no-popup")) ||
+                    (!strcmp(argv[i], "--no-popup"))) {
+             keyboard.show_popup = false;
