@@ -1,50 +1,33 @@
 # NiriPad
 
-Xbox 360 controller -> mouse + keyboard shortcuts for Niri.
+Use an Xbox 360 controller as a mouse on Niri, then hold Xbox for 3 seconds
+to switch back to controller passthrough.
 
 Tested on CachyOS + Niri + Xbox 360 controller.
 
 ## Features
 
-- Mouse mode + controller passthrough mode
-- Controller mode starts at launch
-- Hidden background window; controller runtime continues after window close
-- **QUIT** button stops controller runtime + exits app
-- Pixelated system-tray icon shows runtime active state
-- Optional login startup through systemd user service
-- Editable keyboard shortcuts
-- Optional centered on-screen keyboard
-
-## Requirements
-
-- Linux + Niri
-- Xbox 360 controller
-- `uinput` kernel module + device permissions
-- Rust + GTK4 development files, for source builds
+- Mouse controls, Niri shortcuts + controller passthrough
+- Pixelated tray indicator: green while running, gray while stopped
+- Close window to hide; tray menu **Quit** to exit
+- Optional login autostart and centered on-screen keyboard
 
 ## Install
-
-Clone repository:
 
 ```bash
 git clone https://github.com/ScarletVonRosefall/NiriPad.git
 cd NiriPad
-```
-
-Install from project directory:
-
-```bash
 cargo install --path .
 install -Dm644 data/io.github.niripad.NiriPad.desktop \
   ~/.local/share/applications/io.github.niripad.NiriPad.desktop
 ```
 
-Desktop launcher needs `~/.cargo/bin` in graphical-session `PATH`.
-systemd service sets that path automatically.
+Make sure `~/.cargo/bin` is in your graphical session's `PATH`.
+Builds require Rust + GTK4 development files.
 
-## Device permissions
+## Device access
 
-Run once from project directory:
+Run once from the project folder:
 
 ```bash
 getent group uinput >/dev/null || sudo groupadd --system uinput
@@ -57,33 +40,22 @@ printf 'uinput\n' | sudo tee /etc/modules-load.d/uinput.conf
 sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
 ```
 
-Log out + log back in. Reconnect controller.
-
-Run NiriPad as your desktop user; never use `sudo`.
+Log out and back in; reconnect the controller. Run NiriPad as your desktop
+user, never with `sudo`.
 
 ## Start
 
-Open **NiriPad** from your app menu, or run:
+Open **NiriPad** from the app menu, or run `niripad --gui`.
+Choose controller -> **SCAN** -> **Start**.
 
-```bash
-niripad --gui
-```
+Close the window to hide it; the runtime keeps running. Use **QUIT** in the
+window or **Quit NiriPad** in the tray menu to stop it completely.
 
-Select controller -> **SCAN** -> **Start**.
+The tray icon needs a panel with StatusNotifierItem/System Tray support.
 
-Close window -> hidden; controller runtime keeps running.
+## Optional login autostart
 
-**QUIT** -> stop controller runtime + exit NiriPad completely.
-
-Desktop launcher -> window visible again.
-
-Tray icon: green when runtime runs; gray when stopped.
-Click icon -> open window; right-click -> open or quit.
-Panel must support StatusNotifierItem/System Tray (Waybar `tray` module).
-
-## Login startup
-
-Optional hidden startup during graphical login:
+Autostart is off until explicitly enabled:
 
 ```bash
 install -Dm644 data/systemd/user/niripad.service \
@@ -92,72 +64,33 @@ systemctl --user daemon-reload
 systemctl --user enable --now niripad.service
 ```
 
-Controller connected at login -> runtime starts automatically.
-
-No controller at login -> open window + scan + start manually.
-
-Disable startup:
-
-```bash
-systemctl --user disable --now niripad.service
-```
+Disable it with `systemctl --user disable --now niripad.service`.
 
 ## Controls
 
-### Mouse mode
+| Input | Mouse mode | Controller mode |
+| --- | --- | --- |
+| Left stick | Move pointer | Controller |
+| Right stick | Scroll | Controller |
+| A / B | Left / right click | Controller |
+| X | Toggle OSK | Controller |
+| Y | Middle click | Controller |
+| LB / RB | `Super+S` / `Super+A` | Controller |
+| LT / RT | `Super+R` / `Super+F` | Controller |
+| D-pad | `Super` + arrow | Controller |
+| Back | `Escape`; with D-pad: navigation keys | Controller |
+| Start | `Enter`; Start + Back: `Super+Q` | Controller |
+| Xbox tap / double tap | `Super+Tab` / `Print` | `Super+Tab` / `Print` |
+| Hold Xbox 3 seconds | Switch modes | Switch modes |
+| L3 / R3 | Toggle precision / fast movement | Controller |
 
-| Input | Action |
-| --- | --- |
-| Left stick | Move pointer |
-| Right stick | Scroll |
-| A | Left click; hold for drag |
-| B | Right click |
-| Y | Middle click |
-| X | OSK |
-| LB | `Super+S` |
-| RB | `Super+A` |
-| LT / L2 | `Super+R` |
-| RT / R2 | `Super+F` |
-| D-pad | `Super` + arrow |
-| Back | `Escape`; Back + D-pad: Home/End/PageUp/PageDown |
-| Start | `Enter` |
-| Start + Back | `Super+Q` |
-| L3 | Toggle precision |
-| R3 | Toggle fast movement |
+Xbox double-tap window: 350 ms. Defaults assume matching Niri keybinds.
+Edit shortcuts in the **SHORTCUTS** tab; restart runtime to apply.
 
-### Both modes
+## Optional on-screen keyboard
 
-| Input | Action |
-| --- | --- |
-| Xbox tap | `Super+Tab` |
-| Xbox double tap | `Print` screenshot by default |
-| Hold Xbox 3 seconds | Switch controller / mouse mode |
-| Y | Toggle on-screen keyboard; consumed in both modes |
-
-Other buttons pass through to virtual gamepad in controller mode.
-
-Xbox double tap window: 350 ms.
-
-## Shortcuts
-
-Open **SHORTCUTS** tab -> edit mapping -> **SAVE SHORTCUTS**.
-
-Stop + restart runtime to apply saved shortcuts.
-
-Supported modifiers: `Super`, `Ctrl`, `Shift`, `Alt`.
-
-Supported keys: letters, `Tab`, `Print`, arrows, `Home`, `End`,
-`PageUp`, `PageDown`, `Enter`, `Escape`, `Space`, `Backspace`.
-
-Config path: `~/.config/niripad/bindings.conf`.
-
-Shortcut defaults assume matching Niri keybinds; edit them in **SHORTCUTS**.
-
-## On-screen keyboard
-
-Optional dependency: `wvkbd-mobintl-centered`.
-
-Build from NiriPad project directory:
+NiriPad uses [wvkbd](https://github.com/jjsullivan5196/wvkbd), an upstream
+GPL-3.0 project. Build its centered variant from the project folder:
 
 ```bash
 NIRIPAD_DIR="$PWD"
@@ -168,41 +101,24 @@ install -Dm755 /tmp/niripad-wvkbd/wvkbd-mobintl \
   ~/.local/bin/wvkbd-mobintl-centered
 ```
 
-Patch: [config/wvkbd-center.patch](config/wvkbd-center.patch).
-Patch targets upstream source; no upstream commit pin.
+Keep `~/.local/bin` in `PATH`. Press X in mouse mode to toggle the keyboard;
+it starts hidden and does not open automatically on text focus.
 
-Keep `~/.local/bin` in session `PATH`.
+## Credits
 
-Press Y to show or hide keyboard.
+- Input: [evdev](https://github.com/cmr/evdev) (MIT OR Apache-2.0)
+- GUI: [gtk4-rs](https://github.com/gtk-rs/gtk4-rs) (MIT)
+- System tray: [ksni](https://github.com/iovxw/ksni) (Unlicense)
+- System bindings: [libc](https://github.com/rust-lang/libc) (MIT OR Apache-2.0)
+- On-screen keyboard: [wvkbd](https://github.com/jjsullivan5196/wvkbd) (GPL-3.0)
+- Tray protocol: [Freedesktop StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/StatusNotifierItem/)
+- Icon names: [Freedesktop Icon Naming Specification](https://specifications.freedesktop.org/icon-naming/latest/)
 
-Keyboard starts hidden; text focus never opens it automatically.
-
-## Troubleshooting
-
-- Controller permission error: reconnect controller after installing udev rule.
-- `/dev/uinput` permission error: check `uinput` group + log out/in.
-- Keyboard warning: install `wvkbd-mobintl-centered`; check `PATH`.
-- Start fails: check **ACTIVITY** log in app.
-
-Mouse mode uses system cursor; circle mode indicator not implemented.
-
-## Uninstall
-
-```bash
-systemctl --user disable --now niripad.service
-cargo uninstall niripad
-rm -f ~/.local/share/applications/io.github.niripad.NiriPad.desktop
-rm -f ~/.config/systemd/user/niripad.service
-sudo rm -f /etc/udev/rules.d/70-niripad-input.rules
-sudo udevadm control --reload-rules
-```
-
-Optional config removal: `rm -rf ~/.config/niripad`.
-
-Keep `uinput` group if other devices use it.
+NiriPad's pixel tray icon is drawn in its source; no icon-pack artwork is
+bundled. The app-menu `input-gaming` icon comes from the user's installed
+desktop icon theme.
 
 ## License
 
-NiriPad: [MIT License](LICENSE).
-
-Centered `wvkbd` patch targets GPL-3.0 software; preserve upstream notices.
+NiriPad: [MIT](LICENSE). The optional modified wvkbd build remains subject
+to its upstream GPL-3.0 license; retain its notices when distributing it.

@@ -393,8 +393,8 @@ fn run_controller(path: PathBuf) -> Result<(), Box<dyn Error>> {
                                 handle_dpad(direction, &mut buttons, &mut keyboard, &bindings)?;
                             }
                         }
-                        EventSummary::Key(_, code, value) if is_osk_toggle_button(code) => {
-                            if is_osk_toggle_press(code, value) {
+                        EventSummary::Key(_, code, value) if is_osk_toggle_button(mode, code) => {
+                            if is_osk_toggle_press(mode, code, value) {
                                 println!("Toggling on-screen keyboard");
                                 if let Err(error) = toggle_wvkbd(&mut wvkbd) {
                                     eprintln!("warning: keyboard toggle failed: {error}");
@@ -689,12 +689,12 @@ fn toggle_wvkbd(wvkbd: &mut Option<Child>) -> io::Result<()> {
     Ok(())
 }
 
-fn is_osk_toggle_button(code: KeyCode) -> bool {
-    code == KeyCode::BTN_NORTH
+fn is_osk_toggle_button(mode: Mode, code: KeyCode) -> bool {
+    mode == Mode::Mouse && code == KeyCode::BTN_WEST
 }
 
-fn is_osk_toggle_press(code: KeyCode, value: i32) -> bool {
-    is_osk_toggle_button(code) && value == 1
+fn is_osk_toggle_press(mode: Mode, code: KeyCode, value: i32) -> bool {
+    is_osk_toggle_button(mode, code) && value == 1
 }
 
 fn handle_mouse_key(
@@ -1107,7 +1107,7 @@ impl Buttons {
             KeyCode::BTN_TR => self.right_bumper = pressed,
             KeyCode::BTN_SOUTH => return self.mouse_button(KeyCode::BTN_LEFT, pressed),
             KeyCode::BTN_EAST => return self.mouse_button(KeyCode::BTN_RIGHT, pressed),
-            KeyCode::BTN_WEST => return self.mouse_button(KeyCode::BTN_MIDDLE, pressed),
+            KeyCode::BTN_NORTH => return self.mouse_button(KeyCode::BTN_MIDDLE, pressed),
             _ => {}
         }
         None
@@ -1259,6 +1259,10 @@ mod tests {
             buttons.update(KeyCode::BTN_EAST, 0),
             Some((KeyCode::BTN_RIGHT, 0))
         );
+        assert_eq!(
+            buttons.update(KeyCode::BTN_NORTH, 1),
+            Some((KeyCode::BTN_MIDDLE, 1))
+        );
         buttons.update(KeyCode::BTN_TL, 1);
         assert_eq!(buttons.speed_multiplier(), 0.3);
         buttons.update(KeyCode::BTN_TR, 1);
@@ -1342,12 +1346,13 @@ mod tests {
     }
 
     #[test]
-    fn y_button_only_triggers_osk_on_press_and_never_passes_through() {
-        assert!(is_osk_toggle_button(KeyCode::BTN_NORTH));
-        assert!(is_osk_toggle_press(KeyCode::BTN_NORTH, 1));
-        assert!(!is_osk_toggle_press(KeyCode::BTN_NORTH, 0));
-        assert!(!is_osk_toggle_press(KeyCode::BTN_NORTH, 2));
-        assert!(!is_osk_toggle_button(KeyCode::BTN_WEST));
+    fn x_button_toggles_osk_only_in_mouse_mode() {
+        assert!(is_osk_toggle_button(Mode::Mouse, KeyCode::BTN_WEST));
+        assert!(is_osk_toggle_press(Mode::Mouse, KeyCode::BTN_WEST, 1));
+        assert!(!is_osk_toggle_press(Mode::Mouse, KeyCode::BTN_WEST, 0));
+        assert!(!is_osk_toggle_press(Mode::Mouse, KeyCode::BTN_WEST, 2));
+        assert!(!is_osk_toggle_button(Mode::Controller, KeyCode::BTN_WEST));
+        assert!(!is_osk_toggle_button(Mode::Mouse, KeyCode::BTN_NORTH));
     }
 
     #[test]
