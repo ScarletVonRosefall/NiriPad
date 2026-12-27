@@ -2,11 +2,11 @@
 name = "niripad"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/ScarletVonRosefall/NiriPad"
 
 [dependencies]
 evdev = "0.13.2"
 gtk4 = "0.10"
 libc = "0.2"
 ksni = { version = "0.4", features = ["blocking"] }
-license = "MIT"
-repository = "https://github.com/ScarletVonRosefall/NiriPad"

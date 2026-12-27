@@ -80,7 +80,7 @@ Disable it with `systemctl --user disable --now niripad.service`.
 | D-pad | `Super` + arrow | Controller |
 | Back | `Escape`; with D-pad: navigation keys | Controller |
 | Start | `Enter`; Start + Back: `Super+Q` | Controller |
-| Xbox tap / double tap | `Super+Tab` / `Print` | `Super+Tab` / `Print` |
+| Xbox tap / double tap | `Super+Tab` / `Print` | No shortcut |
 | Hold Xbox 3 seconds | Switch modes | Switch modes |
 | L3 / R3 | Toggle precision / fast movement | Controller |
 

@@ -376,7 +376,7 @@ fn run_controller(path: PathBuf) -> Result<(), Box<dyn Error>> {
                                 && let Some(state) = axes.get(&axis).copied()
                             {
                                 let rising = buttons.update_trigger(axis, trigger_pressed(state));
-                                if mode == Mode::Mouse
+                                if mouse_shortcuts_enabled(mode)
                                     && rising
                                     && let Some(shortcut) = trigger_binding(&bindings, axis)
                                 {
@@ -465,13 +465,18 @@ fn run_controller(path: PathBuf) -> Result<(), Box<dyn Error>> {
             notify_mode(label);
             buttons.reset_start_back();
         }
-        if let Some(tap) = guide.settle(now)
-            && guide_taps.record_tap(tap)
-        {
-            emit_shortcut(&mut keyboard, &bindings.guide_double_tap)?;
-        }
-        if guide_taps.single_tap_due(now) {
-            emit_shortcut(&mut keyboard, &bindings.guide_tap)?;
+        if mouse_shortcuts_enabled(mode) {
+            if let Some(tap) = guide.settle(now)
+                && guide_taps.record_tap(tap)
+            {
+                emit_shortcut(&mut keyboard, &bindings.guide_double_tap)?;
+            }
+            if guide_taps.single_tap_due(now) {
+                emit_shortcut(&mut keyboard, &bindings.guide_tap)?;
+            }
+        } else {
+            guide_taps.cancel_pending();
+            let _ = guide.settle(now);
         }
 
         if mode == Mode::Mouse {
@@ -695,6 +700,10 @@ fn is_osk_toggle_button(mode: Mode, code: KeyCode) -> bool {
 
 fn is_osk_toggle_press(mode: Mode, code: KeyCode, value: i32) -> bool {
     is_osk_toggle_button(mode, code) && value == 1
+}
+
+fn mouse_shortcuts_enabled(mode: Mode) -> bool {
+    mode == Mode::Mouse
 }
 
 fn handle_mouse_key(
@@ -1499,6 +1508,8 @@ mod tests {
     fn mode_toggle_cycles_between_controller_and_mouse() {
         assert_eq!(Mode::Controller.toggled(), Mode::Mouse);
         assert_eq!(Mode::Mouse.toggled(), Mode::Controller);
+        assert!(!mouse_shortcuts_enabled(Mode::Controller));
+        assert!(mouse_shortcuts_enabled(Mode::Mouse));
     }
 
     #[test]
