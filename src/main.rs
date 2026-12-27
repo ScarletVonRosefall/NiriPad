@@ -19,7 +19,7 @@ const XBOX_VENDOR: u16 = 0x045e;
 const XBOX_360_PRODUCT: u16 = 0x028e;
 const DEADZONE: f64 = 0.15;
 const POINTER_SPEED: f64 = 900.0;
-const SCROLL_SPEED: f64 = 4.0;
+const SCROLL_SPEED: f64 = 6.0;
 const FRAME_INTERVAL: Duration = Duration::from_millis(8);
 const MODE_HOLD: Duration = Duration::from_secs(3);
 const GUIDE_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -463,6 +463,7 @@ fn run_controller(path: PathBuf) -> Result<(), Box<dyn Error>> {
             };
             println!("{label}");
             notify_mode(label);
+            buttons.reset_start_back();
         }
         if let Some(tap) = guide.settle(now)
             && guide_taps.record_tap(tap)
@@ -601,6 +602,14 @@ fn create_virtual_mouse() -> io::Result<VirtualDevice> {
 }
 
 fn create_virtual_keyboard(bindings: &Bindings) -> io::Result<VirtualDevice> {
+    let keys = keyboard_key_codes(bindings);
+    VirtualDevice::builder()?
+        .name("NiriPad virtual keyboard")
+        .with_keys(&keys)?
+        .build()
+}
+
+fn keyboard_key_codes(bindings: &Bindings) -> AttributeSet<KeyCode> {
     let mut keys = AttributeSet::<KeyCode>::from_iter([
         KeyCode::KEY_LEFT,
         KeyCode::KEY_RIGHT,
@@ -620,13 +629,13 @@ fn create_virtual_keyboard(bindings: &Bindings) -> io::Result<VirtualDevice> {
         KeyCode::KEY_S,
         KeyCode::KEY_A,
     ]);
-    for key in bindings.all_key_codes() {
+    for key in bindings
+        .all_key_codes()
+        .chain(start_back_shortcut().key_codes())
+    {
         keys.insert(key);
     }
-    VirtualDevice::builder()?
-        .name("NiriPad virtual keyboard")
-        .with_keys(&keys)?
-        .build()
+    keys
 }
 
 fn start_wvkbd() -> Option<Child> {
@@ -698,17 +707,16 @@ fn handle_mouse_key(
     bindings: &Bindings,
 ) -> io::Result<()> {
     match code {
-        KeyCode::BTN_SELECT if value == 1 => {
-            controls.back_down = true;
-            controls.back_used = false;
-        }
-        KeyCode::BTN_SELECT if value == 0 => {
-            if controls.back_down && !controls.back_used {
-                emit_key_tap(keyboard, KeyCode::KEY_ESC)?;
+        KeyCode::BTN_SELECT | KeyCode::BTN_START => {
+            if let Some(action) = controls.update_start_back(code, value) {
+                match action {
+                    StartBackAction::Escape => emit_key_tap(keyboard, KeyCode::KEY_ESC)?,
+                    StartBackAction::Enter => emit_key_tap(keyboard, KeyCode::KEY_ENTER)?,
+                    StartBackAction::SuperQ => emit_start_back_shortcut(keyboard)?,
+                }
             }
-            controls.back_down = false;
+            return Ok(());
         }
-        KeyCode::BTN_START if value == 1 => emit_key_tap(keyboard, KeyCode::KEY_ENTER)?,
         KeyCode::BTN_THUMBL if value == 1 => {
             controls.precision_lock = !controls.precision_lock;
             println!("Precision lock: {}", controls.precision_lock);
@@ -754,6 +762,14 @@ fn emit_shortcut(keyboard: &mut VirtualDevice, shortcut: &Shortcut) -> io::Resul
         .map(|(key, value)| InputEvent::new_now(EventType::KEY.0, key.0, value))
         .collect();
     keyboard.emit(&events)
+}
+
+fn emit_start_back_shortcut(keyboard: &mut VirtualDevice) -> io::Result<()> {
+    emit_shortcut(keyboard, &start_back_shortcut())
+}
+
+fn start_back_shortcut() -> Shortcut {
+    Shortcut::parse("Super+Q").expect("built-in Start+Back shortcut")
 }
 
 fn emit_key_tap(keyboard: &mut VirtualDevice, key: KeyCode) -> io::Result<()> {
@@ -1000,6 +1016,13 @@ fn take_whole(value: &mut f64) -> i32 {
     whole
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StartBackAction {
+    Escape,
+    Enter,
+    SuperQ,
+}
+
 #[derive(Default)]
 struct Buttons {
     left_bumper: bool,
@@ -1009,6 +1032,8 @@ struct Buttons {
     fast_lock: bool,
     back_down: bool,
     back_used: bool,
+    start_down: bool,
+    start_back_used: bool,
     hat_x: i32,
     hat_y: i32,
     dpad_buttons: HashSet<KeyCode>,
@@ -1017,6 +1042,64 @@ struct Buttons {
 }
 
 impl Buttons {
+    fn update_start_back(&mut self, code: KeyCode, value: i32) -> Option<StartBackAction> {
+        match (code, value) {
+            (KeyCode::BTN_SELECT, 1) => {
+                if self.back_down {
+                    return None;
+                }
+                self.back_down = true;
+                self.back_used = false;
+                if self.start_down {
+                    self.back_used = true;
+                    self.start_back_used = true;
+                    Some(StartBackAction::SuperQ)
+                } else {
+                    None
+                }
+            }
+            (KeyCode::BTN_SELECT, 0) => {
+                let action = (self.back_down && !self.back_used && !self.start_back_used)
+                    .then_some(StartBackAction::Escape);
+                self.back_down = false;
+                if !self.start_down {
+                    self.start_back_used = false;
+                }
+                action
+            }
+            (KeyCode::BTN_START, 1) => {
+                if self.start_down {
+                    return None;
+                }
+                self.start_down = true;
+                if self.back_down {
+                    self.back_used = true;
+                    self.start_back_used = true;
+                    Some(StartBackAction::SuperQ)
+                } else {
+                    None
+                }
+            }
+            (KeyCode::BTN_START, 0) => {
+                let action =
+                    (self.start_down && !self.start_back_used).then_some(StartBackAction::Enter);
+                self.start_down = false;
+                if !self.back_down {
+                    self.start_back_used = false;
+                }
+                action
+            }
+            _ => None,
+        }
+    }
+
+    fn reset_start_back(&mut self) {
+        self.back_down = false;
+        self.back_used = false;
+        self.start_down = false;
+        self.start_back_used = false;
+    }
+
     fn update(&mut self, code: KeyCode, value: i32) -> Option<(KeyCode, i32)> {
         let pressed = value != 0;
         match code {
@@ -1212,6 +1295,50 @@ mod tests {
         assert_eq!(Direction::Down.back_key(), KeyCode::KEY_END);
         assert_eq!(Direction::Left.back_key(), KeyCode::KEY_PAGEUP);
         assert_eq!(Direction::Right.back_key(), KeyCode::KEY_PAGEDOWN);
+    }
+
+    #[test]
+    fn start_back_chord_sends_super_q_without_single_button_actions() {
+        let mut buttons = Buttons::default();
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_START, 1), None);
+        assert_eq!(
+            buttons.update_start_back(KeyCode::BTN_SELECT, 1),
+            Some(StartBackAction::SuperQ)
+        );
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_START, 0), None);
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_SELECT, 0), None);
+
+        assert_eq!(Shortcut::parse("Super+Q").unwrap().as_text(), "Super+Q");
+
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_SELECT, 1), None);
+        assert_eq!(
+            buttons.update_start_back(KeyCode::BTN_START, 1),
+            Some(StartBackAction::SuperQ)
+        );
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_SELECT, 0), None);
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_START, 0), None);
+    }
+
+    #[test]
+    fn virtual_keyboard_advertises_start_back_shortcut_keys() {
+        let keys = keyboard_key_codes(&Bindings::default());
+        assert!(keys.contains(KeyCode::KEY_LEFTMETA));
+        assert!(keys.contains(KeyCode::KEY_Q));
+    }
+
+    #[test]
+    fn start_and_back_single_taps_keep_enter_and_escape_actions() {
+        let mut buttons = Buttons::default();
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_START, 1), None);
+        assert_eq!(
+            buttons.update_start_back(KeyCode::BTN_START, 0),
+            Some(StartBackAction::Enter)
+        );
+        assert_eq!(buttons.update_start_back(KeyCode::BTN_SELECT, 1), None);
+        assert_eq!(
+            buttons.update_start_back(KeyCode::BTN_SELECT, 0),
+            Some(StartBackAction::Escape)
+        );
     }
 
     #[test]

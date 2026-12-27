@@ -2,6 +2,7 @@ use crate::bindings::{Bindings, Shortcut};
 use evdev::{Device, enumerate};
 use gtk4::prelude::*;
 use gtk4::{Application, ApplicationWindow};
+use ksni::blocking::TrayMethods;
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
@@ -27,6 +28,126 @@ struct WindowState {
     wait_error_reported: bool,
 }
 
+struct TimeoutArgs {
+    receiver: Receiver<String>,
+    tray_receiver: Receiver<TrayAction>,
+    tray: Option<ksni::blocking::Handle<NiriPadTray>>,
+    sender: Sender<String>,
+    app: Application,
+    window: ApplicationWindow,
+    state: Rc<RefCell<WindowState>>,
+    status: gtk4::Label,
+    button: gtk4::Button,
+    buffer: gtk4::TextBuffer,
+}
+
+#[derive(Clone, Copy)]
+enum TrayAction {
+    ShowWindow,
+    Quit,
+}
+
+struct NiriPadTray {
+    active: bool,
+    status: String,
+    sender: Sender<TrayAction>,
+}
+
+impl ksni::Tray for NiriPadTray {
+    fn id(&self) -> String {
+        APPLICATION_ID.to_string()
+    }
+
+    fn title(&self) -> String {
+        "NiriPad".to_string()
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        vec![tray_icon(self.active)]
+    }
+
+    fn tool_tip(&self) -> ksni::ToolTip {
+        ksni::ToolTip {
+            icon_name: String::new(),
+            icon_pixmap: vec![tray_icon(self.active)],
+            title: "NiriPad".to_string(),
+            description: self.status.clone(),
+        }
+    }
+
+    fn activate(&mut self, _: i32, _: i32, _: Option<String>) {
+        let _ = self.sender.send(TrayAction::ShowWindow);
+    }
+
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        use ksni::menu::StandardItem;
+
+        let open_sender = self.sender.clone();
+        let quit_sender = self.sender.clone();
+        vec![
+            StandardItem {
+                label: "Open NiriPad".to_string(),
+                icon_name: "input-gaming".to_string(),
+                activate: Box::new(move |_, _| {
+                    let _ = open_sender.send(TrayAction::ShowWindow);
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Quit NiriPad".to_string(),
+                icon_name: "application-exit".to_string(),
+                activate: Box::new(move |_, _| {
+                    let _ = quit_sender.send(TrayAction::Quit);
+                }),
+                ..Default::default()
+            }
+            .into(),
+        ]
+    }
+}
+
+fn tray_icon(active: bool) -> ksni::Icon {
+    const PIXELS: [&str; 16] = [
+        "................",
+        ".....######.....",
+        "...##########...",
+        "..############..",
+        ".##############.",
+        ".##############.",
+        ".##.########.##.",
+        ".##.########.##.",
+        ".##############.",
+        "..###.####.###..",
+        "...##.####.##...",
+        "....########....",
+        ".....######.....",
+        "......####......",
+        "................",
+        "................",
+    ];
+    let color = if active {
+        [255, 169, 223, 69]
+    } else {
+        [255, 113, 128, 112]
+    };
+    let mut data = Vec::with_capacity(16 * 16 * 4);
+    for row in PIXELS {
+        for pixel in row.bytes() {
+            if pixel == b'#' {
+                data.extend_from_slice(&color);
+            } else {
+                data.extend_from_slice(&[0, 0, 0, 0]);
+            }
+        }
+    }
+    ksni::Icon {
+        width: 16,
+        height: 16,
+        data,
+    }
+}
+
 pub fn run_gui(show_window_on_start: bool) {
     let app = Application::builder()
         .application_id(APPLICATION_ID)
@@ -44,6 +165,7 @@ pub fn run_gui(show_window_on_start: bool) {
 fn build_window(app: &Application, show_window_on_start: bool) {
     install_theme();
     let (sender, receiver) = mpsc::channel::<String>();
+    let (tray_sender, tray_receiver) = mpsc::channel::<TrayAction>();
     let state = Rc::new(RefCell::new(WindowState {
         child: None,
         wait_error_reported: false,
@@ -77,7 +199,12 @@ fn build_window(app: &Application, show_window_on_start: bool) {
     subtitle.set_halign(gtk4::Align::Start);
     brand_text.append(&title);
     brand_text.append(&subtitle);
+    brand_text.set_hexpand(true);
     masthead.append(&brand_text);
+    let quit_button = gtk4::Button::with_label("QUIT");
+    quit_button.add_css_class("destructive-action");
+    quit_button.set_tooltip_text(Some("Stop controller runtime and exit NiriPad"));
+    masthead.append(&quit_button);
     root.append(&masthead);
 
     let pages = gtk4::Notebook::new();
@@ -109,7 +236,7 @@ fn build_window(app: &Application, show_window_on_start: bool) {
 
     let (runtime_panel, runtime_content) = section(
         "RUNTIME",
-        Some("Close the window to hide NiriPad; controller runtime stays active."),
+        Some("Close hides NiriPad; QUIT stops app + controller runtime."),
     );
     let action_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     let start_stop = gtk4::Button::with_label("Start");
@@ -355,10 +482,49 @@ fn build_window(app: &Application, show_window_on_start: bool) {
 
     {
         let state = state.clone();
+        let start_stop = start_stop.clone();
+        let mode_status = mode_status.clone();
+        let sender = sender.clone();
+        let app = app.clone();
+        quit_button.connect_clicked(move |_| {
+            if state.borrow().child.is_some() {
+                stop_runtime(&state, &start_stop, &mode_status, &sender);
+            }
+            app.quit();
+        });
+    }
+
+    {
+        let state = state.clone();
         let mode_status = mode_status.clone();
         let start_stop = start_stop.clone();
         let log_buffer = log.buffer();
-        glib_timeout(receiver, state, mode_status, start_stop, log_buffer);
+        let tray = match (NiriPadTray {
+            active: false,
+            status: "Stopped".to_string(),
+            sender: tray_sender,
+        })
+        .spawn()
+        {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                let mut end = log_buffer.end_iter();
+                log_buffer.insert(&mut end, &format!("System tray unavailable: {error}\n"));
+                None
+            }
+        };
+        glib_timeout(TimeoutArgs {
+            receiver,
+            tray_receiver,
+            tray,
+            sender: sender.clone(),
+            app: app.clone(),
+            window: window.clone(),
+            state,
+            status: mode_status,
+            button: start_stop,
+            buffer: log_buffer,
+        });
     }
 
     if show_window_on_start {
@@ -630,14 +796,33 @@ fn stop_runtime(
     status.set_text("Stopped");
 }
 
-fn glib_timeout(
-    receiver: Receiver<String>,
-    state: Rc<RefCell<WindowState>>,
-    status: gtk4::Label,
-    button: gtk4::Button,
-    buffer: gtk4::TextBuffer,
-) {
+fn glib_timeout(args: TimeoutArgs) {
+    let TimeoutArgs {
+        receiver,
+        tray_receiver,
+        tray,
+        sender,
+        app,
+        window,
+        state,
+        status,
+        button,
+        buffer,
+    } = args;
+    let mut previous_tray_state = None;
     gtk4::glib::timeout_add_local(Duration::from_millis(100), move || {
+        while let Ok(action) = tray_receiver.try_recv() {
+            match action {
+                TrayAction::ShowWindow => window.present(),
+                TrayAction::Quit => {
+                    if state.borrow().child.is_some() {
+                        stop_runtime(&state, &button, &status, &sender);
+                    }
+                    app.quit();
+                    return gtk4::glib::ControlFlow::Break;
+                }
+            }
+        }
         while let Ok(message) = receiver.try_recv() {
             let (channel, line) = message.split_once(':').unwrap_or(("out", &message));
             if line.contains("Controller mode:") {
@@ -678,6 +863,35 @@ fn glib_timeout(
             }
             _ => {}
         }
+        let tray_state = {
+            let active = state.borrow().child.is_some();
+            (active, status.text().to_string())
+        };
+        if previous_tray_state.as_ref() != Some(&tray_state) {
+            if let Some(tray) = &tray {
+                let _ = tray.update(|indicator| {
+                    indicator.active = tray_state.0;
+                    indicator.status.clone_from(&tray_state.1);
+                });
+            }
+            previous_tray_state = Some(tray_state);
+        }
         gtk4::glib::ControlFlow::Continue
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_icon_has_valid_pixel_buffer_and_distinct_runtime_states() {
+        let active = tray_icon(true);
+        let inactive = tray_icon(false);
+
+        assert_eq!(active.width, 16);
+        assert_eq!(active.height, 16);
+        assert_eq!(active.data.len(), 16 * 16 * 4);
+        assert_ne!(active.data, inactive.data);
+    }
 }

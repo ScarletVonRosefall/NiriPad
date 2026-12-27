@@ -9,6 +9,8 @@ Tested on CachyOS + Niri + Xbox 360 controller.
 - Mouse mode + controller passthrough mode
 - Controller mode starts at launch
 - Hidden background window; controller runtime continues after window close
+- **QUIT** button stops controller runtime + exits app
+- Pixelated system-tray icon shows runtime active state
 - Optional login startup through systemd user service
 - Editable keyboard shortcuts
 - Optional centered on-screen keyboard
@@ -71,7 +73,13 @@ Select controller -> **SCAN** -> **Start**.
 
 Close window -> hidden; controller runtime keeps running.
 
+**QUIT** -> stop controller runtime + exit NiriPad completely.
+
 Desktop launcher -> window visible again.
+
+Tray icon: green when runtime runs; gray when stopped.
+Click icon -> open window; right-click -> open or quit.
+Panel must support StatusNotifierItem/System Tray (Waybar `tray` module).
 
 ## Login startup
 
@@ -112,6 +120,7 @@ systemctl --user disable --now niripad.service
 | D-pad | `Super` + arrow |
 | Back | `Escape`; Back + D-pad: Home/End/PageUp/PageDown |
 | Start | `Enter` |
+| Start + Back | `Super+Q` |
 | L3 | Toggle precision |
 | R3 | Toggle fast movement |
 
@@ -122,7 +131,7 @@ systemctl --user disable --now niripad.service
 | Xbox tap | `Super+Tab` |
 | Xbox double tap | `Print` screenshot by default |
 | Hold Xbox 3 seconds | Switch controller / mouse mode |
-| Y | Toggle on-screen keyboard; never sent to gamepad |
+| Y | Toggle on-screen keyboard; consumed in both modes |
 
 Other buttons pass through to virtual gamepad in controller mode.
 
