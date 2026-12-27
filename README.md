@@ -112,7 +112,8 @@ systemctl --user disable --now niripad.service
 | Right stick | Scroll |
 | A | Left click; hold for drag |
 | B | Right click |
-| X | Middle click |
+| Y | Middle click |
+| X | OSK |
 | LB | `Super+S` |
 | RB | `Super+A` |
 | LT / L2 | `Super+R` |
